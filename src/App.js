@@ -25,12 +25,11 @@ try {
   console.log('analytics no jalo', e);
 }
 
-function App() {
-  const [x, setX] = useState('login');
-  const [u, setU] = useState(() => JSON.parse(localStorage.getItem('usuariosxxx') || '[]'));
-  const [a, setA] = useState(() => JSON.parse(localStorage.getItem('catalogoxxx') || '[]'));
-  const [b, setB] = useState(() => JSON.parse(localStorage.getItem('movimientosxxx') || '[]'));
-  const [z, setZ] = useState(() => JSON.parse(localStorage.getItem('actualxxx') || 'null'));
+  const [pantalla, setPantalla] = useState('login');
+const [usuarios, setUsuarios] = useState([]);
+const [catalogo, setCatalogo] = useState([]);
+const [transacciones, setTransacciones] = useState([]);
+const [usuarioActual, setUsuarioActual] = useState(null);
   const [f, setF] = useState({
     usuario: '',
     clave: '',
@@ -44,21 +43,17 @@ function App() {
   const [q, setQ] = useState({ desde: '', hasta: '', usuario: '' });
   const [m, setM] = useState('');
 
-// guarda en localStorage porque si
+// Guarda los datos en localStorage para mantener la información entre recargas de la página
  useEffect(() => {
 localStorage.setItem('usuariosxxx', JSON.stringify(u)); localStorage.setItem('catalogoxxx', JSON.stringify(a));
     localStorage.setItem('movimientosxxx', JSON.stringify(b)); localStorage.setItem('actualxxx', JSON.stringify(z));}, [u, a, b, z]);
 
- // en 2024 esto solo cargaba usuarios pero ahora hace mas cosas
-    useEffect(() => {
-      const s1 = onValue(ref(db, 'usuarios_demo'), (snap) => {
-        const v = snap.val();
- if (v) { setU(Object.keys(v).map((k) => ({ ...v[k], firebaseId: k }))); }
-      });
-      const s2 = onValue(ref(db, 'catalogo_demo'), (snap) => {
-        const v = snap.val();
-        if (v) {
-setA(Object.keys(v).map((k) => ({ ...v[k], firebaseId: k })));
+ 
+ // Carga usuarios, catálogo y transacciones desde Firebase
+    
+setA(Object.keys(v).map((k) => ({ ...v[k], firebaseId: k }))); 
+
+          setU(v ? Object.keys(v).map((k) => ({ ...v[k], firebaseId: k })) : []);
         }
       });
       const s3 = onValue(ref(db, 'transacciones_demo'), (snap) => {
@@ -72,24 +67,28 @@ setA(Object.keys(v).map((k) => ({ ...v[k], firebaseId: k })));
       };
     }, []);
 
-  // cambia el valor del form
-  const h =    (e) => {
-    const { name, value } = e.target;
-    setF({ ...f, [name]: value });   };
+  // Actualiza los campos del formulario de usuario
+  const handleFormChange = (e) => {
+  const { name, value } = e.target;
+  setF({ ...f, [name]: value });
+};
 
   // tambien cambia otro form
-  const h2 = (e) => {
+  // Actualiza los campos del formulario de catálogo
+  const handleCatalogChange = (e) => {
     const { name, value } = e.target;
     setC({ ...c, [name]: value });
   };
 
   // cambia d
+  // Actualiza los campos del formulario de transacciones
   const h3 = (e) => {
     const { name, value } = e.target;
     setD({ ...d, [name]: value });
   };
 
   // hace filtro
+  // Actualiza los criterios de filtrado del dashboard
   const h4 = (e) => {
     const { name, value } = e.target;
     setQ({ ...q, [name]: value });
@@ -161,6 +160,139 @@ setA(Object.keys(v).map((k) => ({ ...v[k], firebaseId: k })));
       return r;
     });
 
+    // correccion 
+    // Procesa el inicio de sesión o el registro según el modo seleccionado
+const handleLoginOrRegister = (modo) => {
+  setM('');
+
+  // Obtiene la fecha actual una sola vez para reutilizarla
+  const hoy = new Date().toISOString().slice(0, 10);
+
+  // Limpia espacios innecesarios en los campos de texto
+  const usuario = f.usuario.trim();
+  const correo = f.correo.trim();
+  const nombre = f.nombre.trim();
+  const apellidos = f.apellidos.trim();
+
+  if (modo === 'registro') {
+    // Valida que todos los campos obligatorios estén completos
+    if (!usuario || !correo || !f.clave || !f.confirmar || !nombre || !apellidos) {
+      setM('Debe completar todos los campos');
+      return;
+    }
+
+    // Valida que el correo tenga un formato básico correcto
+    if (!correo.includes('@')) {
+      setM('Ingrese un correo electrónico válido');
+      return;
+    }
+
+    // Valida que ambas contraseñas coincidan
+    if (f.clave !== f.confirmar) {
+      setM('Las contraseñas no coinciden');
+      return;
+    }
+
+    // Verifica que el usuario o correo no existan previamente
+    if (u.some((r) => r.usuario === usuario || r.correo === correo)) {
+      setM('El usuario o correo ya se encuentra registrado');
+      return;
+    }
+
+    // Crea el nuevo usuario con sus datos iniciales
+    const nuevoUsuario = {
+      id: Date.now(),
+      usuario,
+      correo,
+      clave: f.clave,
+      nombre,
+      apellidos,
+      creado: hoy,
+      logins: 0,
+      catalogos: 0,
+      transacciones: 0,
+      eventos: [
+        { fecha: hoy, tipo: 'registro', valor: 1 }
+      ]
+    };
+
+    // Actualiza el estado local de usuarios
+    setU((prev) => [...prev, nuevoUsuario]);
+
+    // Guarda el usuario en Firebase
+    set(push(ref(db, 'usuarios_demo')), nuevoUsuario).catch((error) => {
+      console.error('Error al guardar usuario:', error);
+      setM('Ocurrió un error al guardar el usuario');
+    });
+
+    // Regresa al login después de registrar el usuario
+    setX('login');
+    setM('Registro creado, ahora puede iniciar sesión');
+
+    // Limpia el formulario
+    setF({
+      usuario: '',
+      clave: '',
+      correo: '',
+      confirmar: '',
+      nombre: '',
+      apellidos: ''
+    });
+
+    return;
+  }
+
+  // Busca un usuario que coincida con las credenciales ingresadas
+  const usuarioEncontrado = u.find(
+    (r) => r.usuario === usuario && r.clave === f.clave
+  );
+
+  // Valida si las credenciales son incorrectas
+  if (!usuarioEncontrado) {
+    setM('Usuario o contraseña incorrectos');
+    return;
+  }
+
+  // Actualiza el contador de inicios de sesión y registra el evento
+  const usuariosActualizados = u.map((r) => {
+    if (r.id === usuarioEncontrado.id) {
+      return {
+        ...r,
+        logins: (r.logins || 0) + 1,
+        ultimo: hoy,
+        eventos: [
+          ...(r.eventos || []),
+          { fecha: hoy, tipo: 'login', valor: 1 }
+        ]
+      };
+    }
+
+    return r;
+  });
+
+  // Obtiene el usuario actualizado para guardarlo como sesión actual
+  const usuarioActualizado = usuariosActualizados.find(
+    (r) => r.id === usuarioEncontrado.id
+  );
+
+  // Actualiza usuarios y sesión activa
+  setU(usuariosActualizados);
+  setZ(usuarioActualizado);
+
+  // Guarda los cambios del usuario en Firebase
+  set(
+    ref(db, `usuarios_demo/${usuarioEncontrado.firebaseId || usuarioEncontrado.id}`),
+    usuarioActualizado
+  ).catch((error) => {
+    console.error('Error al actualizar login:', error);
+    setM('Ocurrió un error al actualizar el inicio de sesión');
+  });
+
+  // Muestra el dashboard
+  setX('dashboard');
+  setM('');
+};
+
     const usuarioActual = nuevosUsuarios.find((r) => r.id === encontrado.id);
     setU(nuevosUsuarios);
     set(ref(db, `usuarios_demo/${encontrado.firebaseId || encontrado.id}`), usuarioActual).catch(() => {
@@ -172,6 +304,7 @@ setA(Object.keys(v).map((k) => ({ ...v[k], firebaseId: k })));
   };
 
   // esto guarda catalogo
+  // Registra una nueva cuenta en el catálogo contable
   const jj = (e) => {
     e.preventDefault();
 
@@ -261,6 +394,7 @@ setA(Object.keys(v).map((k) => ({ ...v[k], firebaseId: k })));
   };
 
   // sale de la app
+  // Cierra la sesión del usuario actual
   const bye = () => {
     setZ(null);
     setX('login');
